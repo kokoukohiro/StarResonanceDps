@@ -121,6 +121,7 @@ export BPSR_TABLES=<置き場所>     # bash
 | `Data/Overrides/SkillActivationOverrides.json` | 推移グラフの技のアイコンの名前とアイコン |
 | `Data/Overrides/MapOverrides.json` | マップの地図の範囲(`Generated/Maps.json`)の差し替え |
 | `Data/Overrides/MonsterNameOverrides.json` | モンスターの名前(`MonsterNames.json`)の差し替え |
+| `Data/Overrides/MonsterNameAssignedOverrides.json` | 名前の無いモンスターに割り当てる名前 |
 | `Data/Overrides/SkillNameOverrides.json` | 技の名前(`SkillNames.json`)の差し替え |
 | `Data/Overrides/BuffNameOverrides.json` | バフの名前(`BuffNames.json`)の差し替え |
 | `Data/Overrides/BuffNameAssignedOverrides.json` | 名前の無いバフと、名前を変えるバフに割り当てる名前 |
@@ -159,6 +160,15 @@ export BPSR_TABLES=<置き場所>     # bash
 
 **`Name`の無い項目は置かない。** その項目は読まれず、エラーログが出る。
 キーが番号の形でない・言語名の打ち間違いも、エラーログが出て読まれない。ファイルが無ければエラーログを出し、上書き無しのまま続ける。
+
+### MonsterNameAssignedOverrides.json
+
+`MonsterNameOverrides.json`の後に適用する。**どの版のテーブルにも名前の無いモンスター**に割り当てる名前を書く。
+形も振る舞いも`MonsterNameOverrides.json`と同じ。最後に適用されるので、同じキーならこちらが優先される。
+
+```json
+{ "<モンスターの種別ID>": { "Name": { "zh-CN": "<名前>", "en-US": "<名前>", "ja-JP": "<名前>", "ko-KR": "<名前>" } } }
+```
 
 ### SkillNameOverrides.json
 

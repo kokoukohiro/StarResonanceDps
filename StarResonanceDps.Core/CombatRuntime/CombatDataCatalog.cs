@@ -449,6 +449,7 @@ public static class CombatDataCatalog
     private static readonly string[] NameOverrideFileNames =
     [
         "SkillNameOverrides.json", "BuffNameOverrides.json", "BuffNameAssignedOverrides.json", "MonsterNameOverrides.json",
+        "MonsterNameAssignedOverrides.json",
     ];
 
     private static string LocalizedFilePath(string fileName) => Path.Combine(CombatRuntimePaths.LocalizationDirectory, $"{fileName}.json");
@@ -523,7 +524,9 @@ public static class CombatDataCatalog
             var (assignedBuffNames, _) = ApplyNameOverrides(reads, restoredBuffNames, restoredBuffNameIds, "BuffNameAssignedOverrides.json");
             _buffNames = ApplyBuffFoldNames(assignedBuffNames);
             var monsterNames = LoadLocalizedText(reads, "MonsterNames", out var monsterIds);
-            (_monsterNames, _monsterIds) = ApplyNameOverrides(reads, monsterNames, monsterIds, "MonsterNameOverrides.json");
+            var (restoredMonsterNames, restoredMonsterIds) = ApplyNameOverrides(reads, monsterNames, monsterIds, "MonsterNameOverrides.json");
+            // どの版の表にも名前の無いモンスターに割り当てた名前。表の更新で落ちた名前を戻したもの(MonsterNameOverrides)の上に重ねる。
+            (_monsterNames, _monsterIds) = ApplyNameOverrides(reads, restoredMonsterNames, restoredMonsterIds, "MonsterNameAssignedOverrides.json");
             _dbmNames = LoadLocalizedText(reads, "DbmNames", out _);
             _rogueEntryNames = LoadLocalizedText(reads, "RogueEntryNames", out var rogueEntryBuffIds);
             _rogueEntryBuffIds = rogueEntryBuffIds;

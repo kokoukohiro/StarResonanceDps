@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 using Serilog;
 using StarResonanceDps.App.Config;
 
@@ -12,9 +13,11 @@ namespace StarResonanceDps.App.Services;
 /// (<see cref="HidesWidgets"/>。隠し方は <c>WidgetWindow</c> が持つ)。
 ///
 /// <para>
-/// 前面が替わったことは Windows の知らせ(<c>EVENT_SYSTEM_FOREGROUND</c>、プロセスの外で受ける形)で受け、見回りはしない。
+/// 前面が替わったことは Windows の知らせ(<c>EVENT_SYSTEM_FOREGROUND</c>、プロセスの外で受ける形)で受ける。
 /// 管理者権限で動くゲームが前面になっても、通常権限のこのアプリに知らせが届き、プロセス名も引ける。
-/// 判定は知らせが運ぶ窓で行い、その時点の前面を調べ直さない(切り替えの途中で前面が一瞬「無し」になる)。
+/// 知らせは前面を取らなかった窓についても来て、前面が戻るときには来ないことがある(VOICEVOX の窓を出したとき、notes/214)。
+/// そのため判定は知らせが来た時点の実際の前面で行い(切り替えの途中で前面が「無し」のときだけ知らせの窓で行う)、
+/// 隠している間だけ実際の前面を短い間隔で読み直す。
 /// 「このアプリ」は自分のプロセスの窓(メイン画面・設定・ウィジェット・プラグインの窓・メッセージの窓)。
 /// ゲームの見分けは、ホットキーの補助と同じ全体設定「ゲーム実行ファイル」の一覧(<see cref="GlobalHotkeyService.GameProcessNames"/>)。
 /// </para>
@@ -29,6 +32,9 @@ public sealed class GameForegroundWatcher
     private const uint EventSystemForeground = 0x0003;
     private const uint WinEventOutOfContext = 0x0000;
 
+    /// <summary>隠している間に実際の前面を読み直す間隔。</summary>
+    private const int HiddenRecheckIntervalMilliseconds = 250;
+
     private static readonly Lazy<GameForegroundWatcher> LazyInstance = new(() => new GameForegroundWatcher());
 
     private readonly uint _ownProcessId = (uint)Environment.ProcessId;
@@ -38,6 +44,7 @@ public sealed class GameForegroundWatcher
     private IntPtr _hook;
     private bool _hasStarted;
     private bool _isGameOrAppForeground = true;
+    private DispatcherTimer? _hiddenRecheckTimer;
 
     // 同じプロセスが続く間は名前を引き直さない(補助の IsForegroundAllowed と同じ形)。ゲームの一覧が替わったら引き直す。
     private uint _lastProcessId;
@@ -118,7 +125,10 @@ public sealed class GameForegroundWatcher
 
     private void OnWinEvent(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint threadId, uint eventTime)
     {
-        Evaluate(window);
+        // 前面を取らなかった窓の知らせも来る(VOICEVOX の窓を出したときなど、前面はゲームのまま)。
+        // 判定はその時点の実際の前面で行い、切り替えの途中で前面が無いときだけ知らせの窓で行う。
+        var foreground = GetForegroundWindow();
+        Evaluate(foreground != IntPtr.Zero ? foreground : window);
         UpdateHidesWidgets();
     }
 
@@ -148,6 +158,7 @@ public sealed class GameForegroundWatcher
     private void UpdateHidesWidgets()
     {
         var hidesWidgets = _hook != IntPtr.Zero && !_isGameOrAppForeground;
+        UpdateHiddenRecheck(hidesWidgets);
         if (hidesWidgets == HidesWidgets)
         {
             return;
@@ -155,6 +166,45 @@ public sealed class GameForegroundWatcher
 
         HidesWidgets = hidesWidgets;
         HidesWidgetsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 隠している間だけ、実際の前面を読み直す(戻ったら止める)。
+    /// Windows は、前面を取らなかった窓の知らせを出した後、前面がゲームへ戻るときの知らせを出さないことがある(notes/214)。
+    /// </summary>
+    private void UpdateHiddenRecheck(bool hidesWidgets)
+    {
+        if (!hidesWidgets)
+        {
+            _hiddenRecheckTimer?.Stop();
+            return;
+        }
+
+        if (_hiddenRecheckTimer is null)
+        {
+            _hiddenRecheckTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(HiddenRecheckIntervalMilliseconds)
+            };
+            _hiddenRecheckTimer.Tick += HiddenRecheckTimer_Tick;
+        }
+
+        if (!_hiddenRecheckTimer.IsEnabled)
+        {
+            _hiddenRecheckTimer.Start();
+        }
+    }
+
+    private void HiddenRecheckTimer_Tick(object? sender, EventArgs e)
+    {
+        var foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero)
+        {
+            return;
+        }
+
+        Evaluate(foreground);
+        UpdateHidesWidgets();
     }
 
     private static bool IsGameProcess(uint processId)
